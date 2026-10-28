@@ -1,0 +1,56 @@
+services:
+  postgres:
+    build: ./postgres
+    container_name: sms_spy_db
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - sms-spy-network
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: sms_spy_mq
+    restart: always
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+    ports:
+      - "5672:5672"   # AMQP protocol port for backend apps
+      - "15672:15672" # Management UI dashboard port
+    volumes:
+      - mqdata:/var/lib/rabbitmq
+    networks:
+      - sms-spy-network
+
+  osm-tile-server:
+    image: overv/openstreetmap-tile-server:latest
+    container_name: sms_spy_osm
+    restart: always
+    command: run
+    environment:
+      THREADS: "4"       # tune to your CPU core count
+      UPDATES: "disabled"
+    volumes:
+      - ./osm/turkmenistan-261018.osm.pbf:/data/region.osm.pbf
+      - osm-data:/data/database/
+    ports:
+      - "9080:80"
+    shm_size: 256mb
+    networks:
+      - sms-spy-network
+
+volumes:
+  pgdata:
+  mqdata:
+  osm-data:
+
+networks:
+  sms-spy-network:
+    driver: bridge

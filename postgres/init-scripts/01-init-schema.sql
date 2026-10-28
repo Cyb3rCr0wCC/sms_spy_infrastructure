@@ -1,10 +1,13 @@
--- Enable necessary extensions
+-- Enable necessary extensions and create the dedicated partman schema
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-CREATE EXTENSION IF NOT EXISTS "pg_partman";
+
+CREATE SCHEMA IF NOT EXISTS partman;
+CREATE EXTENSION IF NOT EXISTS pg_partman WITH SCHEMA partman;
 
 -- 1. Parents (Dashboard Users)
 CREATE TABLE parents (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(255) NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
@@ -16,11 +19,13 @@ CREATE TABLE child_devices (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     parent_id UUID NOT NULL REFERENCES parents(id) ON DELETE CASCADE,
     device_name VARCHAR(100) NOT NULL, -- e.g., "Sarah's Galaxy A54"
+    device_token VARCHAR(255) UNIQUE, -- Used for push notifications
     pairing_code VARCHAR(10) UNIQUE, -- Used to link phone to parent account
     status VARCHAR(50) DEFAULT 'active', -- 'active', 'offline'
     last_heartbeat TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX idx_child_devices_token ON child_devices(device_token);
 
 -- Index for fast lookups of a parent's devices
 CREATE INDEX idx_child_devices_parent_id ON child_devices(parent_id);
@@ -51,7 +56,57 @@ CREATE INDEX idx_sms_logs_received_at_brin ON sms_logs USING BRIN (received_at);
 SELECT partman.create_parent(
     p_parent_table => 'public.sms_logs',
     p_control => 'received_at',
-    p_type => 'native',
+    p_type => 'range',
+    p_interval=> '1 month',
+    p_premake => 2
+);  
+
+
+CREATE EXTENSION IF NOT EXISTS "postgis"; -- <--- ADD THIS LINE
+
+CREATE TABLE location_history (
+    id UUID DEFAULT uuid_generate_v4(),
+    child_device_id UUID NOT NULL,
+    coordinates GEOMETRY(Point, 4326) NOT NULL,
+    speed FLOAT DEFAULT 0.0,
+    battery_level INT DEFAULT 100,
+    recorded_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id, recorded_at)
+) PARTITION BY RANGE (recorded_at);
+
+CREATE INDEX idx_location_history_device_time ON location_history(child_device_id, recorded_at DESC);
+CREATE INDEX idx_location_history_gis ON location_history USING GIST (coordinates);
+
+SELECT partman.create_parent(
+    p_parent_table => 'public.location_history',
+    p_control => 'recorded_at',
+    p_type => 'range',
     p_interval=> '1 month',
     p_premake => 2
 );
+
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+    jti UUID PRIMARY KEY,
+    parent_id UUID NOT NULL REFERENCES parents(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Index to optimize cleanup jobs and expiration queries
+CREATE INDEX IF NOT EXISTS idx_revoked_tokens_expires_at ON revoked_tokens(expires_at);
+
+
+CREATE TABLE stay_points (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    child_device_id UUID NOT NULL,
+    coordinates GEOMETRY(Point, 4326) NOT NULL,
+    arrival_time TIMESTAMPTZ NOT NULL,
+    departure_time TIMESTAMPTZ NOT NULL,
+    duration_seconds INT NOT NULL,
+    ping_count INT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_stay_points_device_time 
+ON stay_points (child_device_id, arrival_time);
