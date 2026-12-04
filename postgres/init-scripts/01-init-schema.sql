@@ -23,8 +23,12 @@ CREATE TABLE child_devices (
     pairing_code VARCHAR(10) UNIQUE, -- Used to link phone to parent account
     status VARCHAR(50) DEFAULT 'active', -- 'active', 'offline'
     last_heartbeat TIMESTAMPTZ,
-    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    is_blocked     BOOLEAN NOT NULL DEFAULT FALSE,
+    blocked_until  TIMESTAMPTZ,
+    blocked_reason TEXT,
 );
+
 CREATE INDEX idx_child_devices_token ON child_devices(device_token);
 
 -- Index for fast lookups of a parent's devices
@@ -110,3 +114,36 @@ CREATE TABLE stay_points (
 
 CREATE INDEX idx_stay_points_device_time 
 ON stay_points (child_device_id, arrival_time);
+
+
+
+-- Device usage blocking & scheduling schema
+
+-- Schedule table: when to block
+CREATE TABLE IF NOT EXISTS device_schedules (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    child_device_id UUID NOT NULL REFERENCES child_devices(id) ON DELETE CASCADE,
+    parent_id       UUID NOT NULL REFERENCES parents(id),
+    name            TEXT NOT NULL,
+    days_of_week    INT[] NOT NULL,
+    start_time      TIME NOT NULL,
+    end_time        TIME NOT NULL,
+    is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_device_schedules_child_device_id
+    ON device_schedules(child_device_id);
+
+
+-- What apps are always allowed even during block
+CREATE TABLE IF NOT EXISTS allowed_apps (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    child_device_id UUID NOT NULL REFERENCES child_devices(id) ON DELETE CASCADE,
+    package_name    TEXT NOT NULL,
+    app_name        TEXT NOT NULL,
+    UNIQUE (child_device_id, package_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_allowed_apps_child_device_id
+    ON allowed_apps(child_device_id);
