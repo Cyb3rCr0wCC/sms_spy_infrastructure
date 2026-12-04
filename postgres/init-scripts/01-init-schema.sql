@@ -147,3 +147,21 @@ CREATE TABLE IF NOT EXISTS allowed_apps (
 
 CREATE INDEX IF NOT EXISTS idx_allowed_apps_child_device_id
     ON allowed_apps(child_device_id);
+
+
+CREATE TABLE installed_apps (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    child_device_id UUID NOT NULL REFERENCES child_devices(id) ON DELETE CASCADE,
+    package_name VARCHAR(255) NOT NULL,   -- e.g. com.whatsapp
+    app_name VARCHAR(255) NOT NULL,       -- label shown on the phone
+    version_name VARCHAR(100),
+    version_code BIGINT,
+    is_system BOOLEAN NOT NULL DEFAULT FALSE,
+    installed_at TIMESTAMPTZ,             -- firstInstallTime on the device
+    updated_on_device_at TIMESTAMPTZ,     -- lastUpdateTime on the device
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_installed_apps_device_pkg UNIQUE (child_device_id, package_name)
+);
+
+CREATE INDEX idx_installed_apps_device_name ON installed_apps(child_device_id, app_name);
